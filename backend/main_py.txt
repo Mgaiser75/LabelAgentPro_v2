@@ -1,0 +1,122 @@
+import os
+import json
+from typing import List, Optional, Dict, Any
+from fastapi import FastAPI, HTTPException, BackgroundTasks
+from pydantic import BaseModel
+from fastapi.middleware.cors import CORSMiddleware
+from google import genai
+from google.genai import types
+
+# --- Configuration ---
+app = FastAPI(title="AutoLabel AI Agency API")
+
+# Allow CORS for local development and frontend access
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+# Initialize Gemini Client
+api_key = os.environ.get("GEMINI_API_KEY")
+client = None
+if api_key:
+    client = genai.Client(api_key=api_key)
+
+# --- Data Models ---
+
+class TaskStatus(str):
+    PENDING = 'PENDING'
+    PRE_LABELED = 'PRE_LABELED'
+    COMPLETED = 'COMPLETED'
+    REJECTED = 'REJECTED'
+
+class LabelingTask(BaseModel):
+    id: str
+    data: str
+    type: str  # 'text' or 'image'
+    status: str = TaskStatus.PENDING
+    suggestedLabel: Optional[str] = None
+    confidence: Optional[float] = None
+    finalLabel: Optional[str] = None
+    history: List[str] = []
+
+class TaskIngestRequest(BaseModel):
+    tasks: List[LabelingTask]
+
+# --- In-Memory Storage (Replace with Postgres in Prod) ---
+db_tasks: Dict[str, LabelingTask] = {}
+
+# --- Helper Agents ---
+
+def run_pre_label_agent(task_id: str):
+    """
+    Background task to process a single item using Gemini.
+    """
+    if not client:
+        print("Skipping AI Agent: No API Key")
+        return
+
+    task = db_tasks.get(task_id)
+    if not task:
+        return
+
+    try:
+        model = "gemini-2.5-flash"
+        
+        # Construct Prompt
+        if task.type == 'text':
+            prompt = f"Classify the following text into one of these categories: Positive, Negative, Neutral, Spam, Retail. Return JSON with 'label' and 'confidence'. Text: {task.data}"
+            
+            response = client.models.generate_content(
+                model=model,
+                contents=prompt,
+                config=types.GenerateContentConfig(
+                    response_mime_type="application/json",
+                    response_schema=types.Schema(
+                        type=types.Type.OBJECT,
+                        properties={
+                            "label": types.Schema(type=types.Type.STRING),
+                            "confidence": types.Schema(type=types.Type.NUMBER),
+                        }
+                    )
+                )
+            )
+            
+            if response.text:
+                result = json.loads(response.text)
+                task.suggestedLabel = result.get('label')
+                task.confidence = result.get('confidence')
+                task.status = TaskStatus.PRE_LABELED
+                task.history.append(f"Agent labeled as {task.suggestedLabel} ({task.confidence})")
+                db_tasks[task_id] = task
+
+    except Exception as e:
+        print(f"Agent Error on {task_id}: {e}")
+
+# --- API Routes ---
+
+@app.get("/")
+def read_root():
+    return {"status": "Agency OS Online", "agents_active": True}
+
+@app.post("/tasks/ingest")
+def ingest_tasks(request: TaskIngestRequest, background_tasks: BackgroundTasks):
+    """
+    Intake Agent: Receives tasks, validates, deduplicates, and queues Pre-Label Agent.
+    """
+    count = 0
+    for task in request.tasks:
+        if task.id not in db_tasks:
+            db_tasks[task.id] = task
+            count += 1
+            # Trigger Pre-Label Agent
+            background_tasks.add_task(run_pre_label_agent, task.id)
+            
+    return {"message": f"Ingested {count} new tasks", "total_queue": len(db_tasks)}
+
+@app.get("/tasks")
+def get_tasks():
+    return list(db_tasks.values())

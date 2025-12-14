@@ -1,0 +1,15 @@
+# Build Stage
+FROM node:18-alpine as builder
+WORKDIR /app
+COPY package.json package-lock.json* ./
+RUN npm install
+COPY . .
+RUN npm run build
+
+# Serve Stage
+FROM node:18-alpine
+WORKDIR /app
+RUN npm install -g serve
+COPY --from=builder /app/dist ./dist
+EXPOSE 7860
+CMD ["serve", "-s", "dist", "-l", "7860"]

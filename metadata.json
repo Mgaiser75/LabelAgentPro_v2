@@ -1,0 +1,5 @@
+{
+  "name": "AutoLabelAgency",
+  "description": "A production-ready data labeling management system featuring AI Agent pre-labeling (Gemini), human-in-the-loop workflows, and agency management dashboards.",
+  "requestFramePermissions": []
+}

@@ -1,0 +1,64 @@
+version: '3.8'
+
+services:
+  # 1. Frontend (The React App)
+  frontend:
+    build: .
+    ports:
+      - "7860:7860"
+    volumes:
+      - .:/app
+    environment:
+      - REACT_APP_ENV=production
+
+  # 2. Backend API (FastAPI)
+  # Handles HTTP requests AND background agents via FastAPI BackgroundTasks
+  api:
+    build: 
+      context: .
+      dockerfile: backend/Dockerfile
+    command: uvicorn main:app --host 0.0.0.0 --port 8000
+    volumes:
+      - ./backend:/app
+    ports:
+      - "8000:8000"
+    environment:
+      - DATABASE_URL=postgresql://user:password@db:5432/autolabel
+      - GEMINI_API_KEY=${GEMINI_API_KEY}
+    depends_on:
+      - db
+      - redis
+
+  # 3. Label Studio (Data Labeling UI)
+  label-studio:
+    image: heartexlabs/label-studio:latest
+    ports:
+      - "8080:8080"
+    volumes:
+      - ./label-studio-data:/label-studio/data
+    command: label-studio start --username admin@agency.com --password secret
+    environment:
+      - LABEL_STUDIO_LOCAL_FILES_SERVING_ENABLED=true
+      - LABEL_STUDIO_DISABLE_SIGNUP_WITHOUT_LINK=true
+
+  # 4. Database (PostgreSQL)
+  db:
+    image: postgres:15-alpine
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    environment:
+      - POSTGRES_USER=user
+      - POSTGRES_PASSWORD=password
+      - POSTGRES_DB=autolabel
+    ports:
+      - "5432:5432"
+
+  # 5. Message Broker (Redis)
+  redis:
+    image: redis:7-alpine
+    ports:
+      - "6379:6379"
+
+volumes:
+  postgres_data:
+  label-studio-data:

@@ -1,0 +1,79 @@
+#!/bin/bash
+
+# AutoLabel Agency OS - Startup & Repair Script
+
+echo "=============================================="
+echo "   AutoLabel AI - Agency Operating System     "
+echo "=============================================="
+echo "Initializing file structure..."
+
+# --- 1. Auto-Rename Text Files to Executables ---
+
+if [ -f "Dockerfile.txt" ]; then
+    mv Dockerfile.txt Dockerfile
+    echo "✅ Renamed Dockerfile.txt -> Dockerfile"
+fi
+
+if [ -f "backend/Dockerfile.txt" ]; then
+    mv backend/Dockerfile.txt backend/Dockerfile
+    echo "✅ Renamed backend/Dockerfile.txt -> backend/Dockerfile"
+fi
+
+if [ -f "backend/main_py.txt" ]; then
+    mv backend/main_py.txt backend/main.py
+    echo "✅ Renamed backend/main_py.txt -> backend/main.py"
+fi
+
+# Rename self last
+if [ "$(basename "$0")" = "start_sh.txt" ] && [ -f "start_sh.txt" ]; then
+    echo "✅ Renaming launcher to start.sh..."
+    mv start_sh.txt start.sh
+    chmod +x start.sh
+    echo "Restarting with correct permissions..."
+    exec ./start.sh
+    exit 0
+fi
+
+# --- 2. Deployment Menu ---
+
+if ! command -v docker &> /dev/null; then
+    echo "⚠️  Warning: Docker is not installed."
+    echo "   Running in Frontend-Only Demo Mode."
+    echo ""
+    npm install
+    npm run dev -- --port 7860 --host
+    exit 0
+fi
+
+echo ""
+echo "Select Mode:"
+echo "1) Frontend Demo (Local Node.js)"
+echo "2) Full Agency Stack (Docker Compose)"
+echo ""
+read -p "Enter choice [1-2]: " choice
+
+if [ "$choice" == "1" ]; then
+    echo "Starting Local Frontend..."
+    npm install
+    npm run dev -- --port 7860 --host
+elif [ "$choice" == "2" ]; then
+    echo "Deploying Containers..."
+    
+    if [ -z "$GEMINI_API_KEY" ]; then
+        echo ""
+        echo "Enter Google Gemini API Key for AI Agents:"
+        read -p "Key: " GEMINI_KEY
+        export GEMINI_API_KEY=$GEMINI_KEY
+    fi
+    
+    docker-compose up --build -d
+    
+    echo ""
+    echo "🚀 Agency OS Deployed!"
+    echo "   Frontend:     http://localhost:7860"
+    echo "   Backend API:  http://localhost:8000"
+    echo "   Label Studio: http://localhost:8080"
+else
+    echo "Invalid selection."
+    exit 1
+fi
